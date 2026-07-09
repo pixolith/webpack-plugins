@@ -10,8 +10,24 @@ const webpack = require('webpack'),
     watcher = require('@pixolith/webpack-watcher'),
     Glob = require('glob'),
     HookPlugin = require('@pixolith/webpack-hook-plugin'),
-    Sass = require('sass'),
     TimeFixPlugin = require('time-fix-plugin');
+
+const sassLogger = {
+    warn(message, options) {
+        let stack = options && options.stack;
+        // Skip Sass's own deprecation warnings and its end-of-run "N
+        // deprecations omitted" summaries (Sass gives those a "null" stack);
+        // surface only intentional @warn from project SCSS.
+        if ((options && options.deprecation) || !stack || stack === 'null') {
+            return;
+        }
+
+        Consola.warn(`[sass] ${message}\n${stack.trimEnd()}`);
+    },
+    debug(message) {
+        Consola.info(`[sass] ${message}`);
+    },
+};
 
 module.exports = function createDevConfig(themeOptions) {
     let resourcesPaths =
@@ -77,7 +93,7 @@ module.exports = function createDevConfig(themeOptions) {
                                 additionalData: `$asset_url: '${config.assetUrl}';`,
                                 sassOptions: {
                                     quietDeps: true,
-                                    logger: Sass.Logger.silent,
+                                    logger: sassLogger,
                                 },
                             },
                         },
