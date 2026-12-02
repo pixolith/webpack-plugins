@@ -1,6 +1,8 @@
-const Fs = require('fs');
-const Glob = require('glob');
 const config = require('./config');
+const {
+    getResourcesPaths,
+    expandResourcesPaths,
+} = require('./resources-paths');
 const production = require('./webpack.config.production');
 const createStorefrontConfig = require('./webpack.config.storefront');
 const createDevConfig = require('./webpack.config.dev');
@@ -41,76 +43,18 @@ const setup = () => {
     }
 };
 
-/**
- * Build per-theme resource paths for sass-resources-loader.
- *
- * Each theme gets:
- *   1. uses.scss (shared vendor utilities)
- *   2. vendor global resources (vendor/pxsw/...)
- *   3. all non-theme plugin _global_resources (custom/plugins + custom/static-plugins
- *      that are NOT in THEME_NAMES)
- *   4. this theme's _global_resources (overrides everything)
- *
- * Other themes' global resources are excluded to prevent style bleeding.
- *
- * @param {string} themeName - Theme name (e.g. 'PxswEbertTheme')
- * @param {Object} options
- * @param {string[]} options.uses - Paths to shared vendor uses.scss
- * @param {string[]} options.sharedVendorResourcePaths - Paths to shared vendor _global_resources
- * @returns {string[]} Array of SCSS resource paths
- */
-const getResourcesPaths = (themeName, options) => {
-    let uses = options.uses || [];
-    let sharedVendorResourcePaths = options.sharedVendorResourcePaths || [];
-    let paths = [].concat(uses, sharedVendorResourcePaths);
-    let globalResourcesSuffix = '/src/Resources/app/_global_resources';
-    let scssGlob = '/**/*.scss';
+const resolveResourcesPaths = (themeName, options) => {
+    let resourcesPaths = getResourcesPaths(themeName, options, config);
 
-    // Collect base plugin global resources (plugins NOT in THEME_NAMES)
-    let pluginDirs = ['custom/plugins', 'custom/static-plugins'];
-    pluginDirs.forEach((dir) => {
-        if (!Fs.existsSync(dir)) {
-            return;
-        }
+    if (config.isDebug) {
+        let files = expandResourcesPaths(resourcesPaths);
+        console.log(
+            `[${themeName}] ${files.length} global resource files:\n` +
+                files.map((file) => `  ${file}`).join('\n'),
+        );
+    }
 
-        let entries = Fs.readdirSync(dir).filter((name) => {
-            // Must match plugin prefix pattern
-            let prefixes = (config.pluginPrefixes || 'Pxsw').split(',');
-            let matchesPrefix = prefixes.some((p) =>
-                name.startsWith(p.trim()),
-            );
-            if (!matchesPrefix) {
-                return false;
-            }
-            // Exclude ALL themes from base pool — prevents style bleeding
-            let isTheme = config.themeNames.some(
-                (t) => name.indexOf(t) !== -1,
-            );
-            return !isTheme;
-        });
-
-        entries.forEach((name) => {
-            let glob = dir + '/' + name + globalResourcesSuffix + scssGlob;
-            if (Glob.sync(glob).length) {
-                paths.push(glob);
-            }
-        });
-    });
-
-    // Add this theme's global resources LAST (overrides base)
-    pluginDirs.forEach((dir) => {
-        if (!Fs.existsSync(dir)) {
-            return;
-        }
-
-        let themeGlob =
-            dir + '/*' + themeName + '*' + globalResourcesSuffix + scssGlob;
-        if (Glob.sync(themeGlob).length) {
-            paths.push(themeGlob);
-        }
-    });
-
-    return paths;
+    return resourcesPaths;
 };
 
 /**
@@ -127,7 +71,7 @@ const createThemeConfigs = (options) => {
     setup();
 
     let themeConfigs = config.buildThemes.map((themeName, index) => {
-        let resourcesPaths = getResourcesPaths(themeName, options);
+        let resourcesPaths = resolveResourcesPaths(themeName, options);
         let themeSlug = ChangeCase.kebabCase(themeName);
         let themeOptions = {
             themeName: themeName,
@@ -209,7 +153,7 @@ const createAdminConfigs = (options) => {
     setupAdministration();
 
     let adminConfigs = config.buildThemes.map((themeName, index) => {
-        let resourcesPaths = getResourcesPaths(themeName, options);
+        let resourcesPaths = resolveResourcesPaths(themeName, options);
         let themeSlug = ChangeCase.kebabCase(themeName);
         let themeOptions = {
             themeName: themeName,
