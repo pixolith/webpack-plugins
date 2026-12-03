@@ -86,35 +86,44 @@ const watcher = {
      * Returns array of { name: string, path: string, source: 'plugin'|'static-plugin'|'vendor' }
      */
     discoverPlugins(config) {
-        let pluginDirs = Glob.sync(config.pluginSrcPath)
-            .map((p) => {
-                let match = p.match(config.pluginMatch);
-                return match
-                    ? {
-                          name: match[2],
-                          path: Fs.realpathSync(p),
-                          source: 'plugin',
-                      }
-                    : null;
-            })
-            .filter(Boolean);
+        // A plugin without its own entry folder (e.g. a child theme without administration/src/px)
+        // still takes part with its shared folder.
+        let discover = (globBase, match, getName, source) =>
+            Glob.sync(globBase)
+                .map((root) => {
+                    let entryPath = Path.join(root, config.pxEntryPath);
+                    let sharedPath = Path.resolve(entryPath, config.pxSharedPath);
+                    let matches = entryPath.match(match);
 
-        let vendorDirs = Glob.sync(config.vendorSrcPath)
-            .map((p) => {
-                let match = p.match(config.vendorMatch);
-                if (!match) {
-                    return null;
-                }
-                let vendorName = match[1].split('/').pop();
-                return {
-                    name: vendorName,
-                    path: Fs.realpathSync(p),
-                    source: 'vendor',
-                };
-            })
-            .filter(Boolean);
+                    if (
+                        !matches ||
+                        (!Fs.existsSync(entryPath) && !Fs.existsSync(sharedPath))
+                    ) {
+                        return null;
+                    }
 
-        return [].concat(pluginDirs, vendorDirs);
+                    return {
+                        name: getName(matches),
+                        path: Path.join(Fs.realpathSync(root), config.pxEntryPath),
+                        source: source,
+                    };
+                })
+                .filter(Boolean);
+
+        return [].concat(
+            discover(
+                config.pluginGlobBase,
+                config.pluginMatch,
+                (match) => match[2],
+                'plugin',
+            ),
+            discover(
+                config.vendorGlobBase,
+                config.vendorMatch,
+                (match) => match[1].split('/').pop(),
+                'vendor',
+            ),
+        );
     },
 
     /**
